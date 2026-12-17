@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\BenefitPeriod;
 use App\Models\Member;
+use App\Models\Reimbursement;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -15,6 +16,9 @@ class DataQualityController extends Controller
             'badDatePeriods' => $this->findCorruptedDatePeriods(),
             'zeroAmountActive' => $this->findZeroAmountActiveMembers(),
             'missingPeriods' => $this->findMembersMissingCurrentPeriod(),
+            'invalidMemberOrganizations' => $this->findInvalidMemberOrganizations(),
+            'duplicateMemberRecords' => $this->findDuplicateMemberRecords(),
+            'invalidReimbursements' => $this->findInvalidReimbursementStates(),
             'legacyOrphans' => $this->tryLegacyOrphanCounts(),
         ]);
     }
@@ -77,6 +81,78 @@ class DataQualityController extends Controller
             ->whereDoesntHave('benefitPeriods')
             ->orderBy('last_name')
             ->get();
+    }
+
+    private function findInvalidMemberOrganizations()
+    {
+        return Member::query()
+            ->with(['division', 'department'])
+            ->get()
+            ->filter(function (Member $member): bool {
+                if ($member->division && (int) $member->division->member_type !== (int) $member->member_type) {
+                    return true;
+                }
+
+                if ($member->department && $member->division_id !== null && (int) ($member->department->division_id ?? 0) !== (int) $member->division_id) {
+                    return true;
+                }
+
+                if ($member->department && $member->division_id === null) {
+                    return true;
+                }
+
+                return false;
+            })
+            ->values();
+    }
+
+    private function findDuplicateMemberRecords()
+    {
+        return Member::query()
+            ->whereNotNull('first_name')
+            ->whereNotNull('last_name')
+            ->whereNotNull('birthdate')
+            ->get()
+            ->groupBy(function (Member $member): string {
+                $key = strtolower(trim((string) $member->first_name.' '.(string) $member->last_name));
+                $date = $member->birthdate?->format('Y-m-d') ?? 'unknown';
+
+                return $key.'|'.$date;
+            })
+            ->filter(fn ($members) => $members->count() > 1)
+            ->map(function ($members) {
+                $first = $members->first();
+
+                return [
+                    'type' => 'name+birthdate',
+                    'value' => trim(($first->first_name ?? '').' '.($first->last_name ?? '')).' / '.$first->birthdate?->format('M d, Y'),
+                    'members' => $members,
+                ];
+            })
+            ->values();
+    }
+
+    private function findInvalidReimbursementStates()
+    {
+        return Reimbursement::query()
+            ->with(['member', 'payment'])
+            ->get()
+            ->filter(function (Reimbursement $reimbursement): bool {
+                if (! in_array($reimbursement->status, Reimbursement::STATUSES, true)) {
+                    return true;
+                }
+
+                if ($reimbursement->payment()->exists() && ! in_array($reimbursement->status, [Reimbursement::STATUS_PAID, Reimbursement::STATUS_FOR_PAYMENT], true)) {
+                    return true;
+                }
+
+                if ($reimbursement->status === Reimbursement::STATUS_PAID && ! $reimbursement->payment()->exists()) {
+                    return true;
+                }
+
+                return false;
+            })
+            ->values();
     }
 
     /**

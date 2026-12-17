@@ -8,7 +8,7 @@ class VoidReimbursementRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdmin() ?? false;
+        return $this->user()?->canManageClaims() ?? false;
     }
 
     public function rules(): array

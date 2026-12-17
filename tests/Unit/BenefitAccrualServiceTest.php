@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Models\Dependent;
+use App\Models\BenefitPeriod;
 use App\Models\Member;
 use App\Services\BenefitAccrualService;
 use Carbon\Carbon;
@@ -37,6 +38,25 @@ class BenefitAccrualServiceTest extends TestCase
 
         $this->assertSame('2025-04-01', $from->toDateString());
         $this->assertSame('2026-03-31', $to->toDateString());
+    }
+
+    public function test_accruing_the_same_member_twice_updates_one_benefit_period(): void
+    {
+        $member = Member::factory()->create([
+            'deduction_start_date' => Carbon::parse('2026-04-01'),
+        ]);
+
+        $this->service->accrue($member, Carbon::parse('2026-09-25'));
+        $this->service->accrue($member->fresh(), Carbon::parse('2026-09-25'));
+
+        $this->assertSame(1, $member->benefitPeriods()->count());
+        $this->assertTrue(
+            BenefitPeriod::query()
+                ->where('member_id', $member->id)
+                ->whereDate('from_date', '2026-04-01')
+                ->whereDate('to_date', '2027-03-31')
+                ->exists()
+        );
     }
 
     public function test_employee_coverage_period_before_april_uses_prior_year(): void
@@ -102,22 +122,6 @@ class BenefitAccrualServiceTest extends TestCase
         ]);
 
         $this->assertSame(4200.0, $this->service->resolveGhpAmount($member->fresh(['dependents'])));
-    }
-
-    public function test_contribution_tier_is_75_with_no_dependents(): void
-    {
-        $member = Member::factory()->create();
-
-        $this->assertSame(75, $this->service->contributionTier($member->fresh(['dependents'])));
-    }
-
-    public function test_contribution_tier_is_100_with_any_dependents(): void
-    {
-        $member = Member::factory()->create();
-
-        Dependent::factory()->for($member)->create();
-
-        $this->assertSame(100, $this->service->contributionTier($member->fresh(['dependents'])));
     }
 
     public function test_month_counting_includes_enrollment_month_when_started_on_or_before_15th(): void

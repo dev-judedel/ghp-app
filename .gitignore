@@ -25,3 +25,10 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Cached config/routes/etc. should never be committed — these freeze
+# environment-specific values (DB connection, APP_ENV, ...) into a static
+# file that silently overrides .env and phpunit.xml on every machine that
+# checks it out. See task.md § audit pass (2026-09-22).
+/bootstrap/cache/*.php
+!/bootstrap/cache/.gitignore

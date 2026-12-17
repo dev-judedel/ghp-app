@@ -6,6 +6,8 @@ use App\Models\BenefitPeriod;
 use App\Models\Member;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Reimplements the GHP benefit accrual calculation from the legacy
@@ -39,6 +41,13 @@ use Carbon\CarbonInterface;
  *   - Voided reimbursements (Reimbursement::void()) are excluded from the
  *     "used" sum entirely — they never counted against the fund at all,
  *     as opposed to a capped claim which did count, just partially.
+ *   - Claims still in Draft or already Rejected are excluded as well
+ *     (Reimbursement::scopeCountingAgainstFund): a draft has not been
+ *     submitted yet, and a rejection gives the amount back to the fund.
+ *     Everything from Submitted onward — including Paid and the Imported
+ *     (pre-workflow) status — counts. Because the balance now depends on
+ *     status, every status change must refresh the current benefit period
+ *     (see ReimbursementController).
  *
  * What was reinterpreted (flagged, needs business-owner confirmation):
  *   - The "day >= 15" cutoff is applied PER MONTH here: a month counts
@@ -95,17 +104,6 @@ class BenefitAccrualService
         );
 
         return $hasEligibleDependent ? self::DEPENDENT_GHP_AMOUNT : self::BASE_GHP_AMOUNT;
-    }
-
-    /**
-     * Mirrors the CORRECT of the two contradictory legacy implementations
-     * (the one in get_ghp_with_contri, not the buggy standalone
-     * get_ghp_contri which only returns 100 for exactly 1 dependent).
-     * 0 dependents -> 75. 1+ dependents -> 100.
-     */
-    public function contributionTier(Member $member): int
-    {
-        return $member->dependents->isNotEmpty() ? 100 : 75;
     }
 
     /**
@@ -188,6 +186,7 @@ class BenefitAccrualService
 
         $used = (float) $member->reimbursements()
             ->notVoided()
+            ->countingAgainstFund()
             ->whereBetween('or_date', [$from, $to])
             ->sum('or_amount');
 
@@ -217,6 +216,45 @@ class BenefitAccrualService
     }
 
     /**
+     * Creates the current coverage period only when it does not already exist.
+     * The database unique key remains the final guard against concurrent requests.
+     */
+    public function generateOnce(Member $member, ?CarbonInterface $asOf = null): ?BenefitPeriod
+    {
+        $asOf = $asOf ?? Carbon::now();
+
+        try {
+            return DB::transaction(function () use ($member, $asOf) {
+                $lockedMember = Member::query()
+                    ->whereKey($member->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                [$from, $to] = $this->coveragePeriod($lockedMember->member_type, $asOf);
+                $alreadyGenerated = BenefitPeriod::query()
+                    ->where('member_id', $lockedMember->id)
+                    ->whereDate('from_date', $from->toDateString())
+                    ->whereDate('to_date', $to->toDateString())
+                    ->exists();
+
+                if ($alreadyGenerated) {
+                    return null;
+                }
+
+                $lockedMember->loadMissing('dependents', 'reimbursements', 'benefitPeriods');
+
+                return $this->accrue($lockedMember, $asOf);
+            });
+        } catch (QueryException $exception) {
+            if (! $this->isBenefitPeriodUniqueViolation($exception)) {
+                throw $exception;
+            }
+
+            return null;
+        }
+    }
+
+    /**
      * Calculates and persists (or updates) the BenefitPeriod for a member's
      * current coverage year. Idempotent — safe to re-run.
      */
@@ -224,20 +262,42 @@ class BenefitAccrualService
     {
         $result = $this->calculate($member, $asOf);
 
-        return BenefitPeriod::updateOrCreate(
-            [
-                'member_id' => $member->id,
-                'from_date' => $result['from'],
-                'to_date' => $result['to'],
-            ],
-            [
-                'ghp_amount' => $result['ghp_amount'],
-                'ghp_available' => $result['available'],
-                'ghp_used' => $result['used'],
-                'member_type' => $member->member_type,
-                'division_id' => $member->division_id,
-                'department_id' => $member->department_id,
-            ]
-        );
+        $fromDate = $result['from']->toDateString();
+        $toDate = $result['to']->toDateString();
+        $values = [
+            'ghp_amount' => $result['ghp_amount'],
+            'ghp_available' => $result['available'],
+            'ghp_used' => $result['used'],
+            'member_type' => $member->member_type,
+            'division_id' => $member->division_id,
+            'department_id' => $member->department_id,
+        ];
+
+        $period = BenefitPeriod::query()
+            ->where('member_id', $member->id)
+            ->whereDate('from_date', $fromDate)
+            ->whereDate('to_date', $toDate)
+            ->first();
+
+        if ($period) {
+            $period->update($values);
+
+            return $period->refresh();
+        }
+
+        return BenefitPeriod::create($values + [
+            'member_id' => $member->id,
+            'from_date' => $fromDate,
+            'to_date' => $toDate,
+        ]);
+    }
+
+    private function isBenefitPeriodUniqueViolation(QueryException $exception): bool
+    {
+        $message = strtolower($exception->getMessage());
+        $mentionsPeriodKey = str_contains($message, 'benefit_periods_member_id_from_date_to_date_unique')
+            || str_contains($message, 'benefit_periods.member_id, benefit_periods.from_date, benefit_periods.to_date');
+
+        return $mentionsPeriodKey && (str_contains($message, 'duplicate') || str_contains($message, 'unique'));
     }
 }

@@ -10,17 +10,31 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Support\UniqueCodeGenerator;
 use Spatie\Activitylog\LogOptions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
 #[Fillable([
-    'code', 'member_type', 'last_name', 'first_name', 'middle_name', 'address',
+    'code', 'email', 'member_type', 'last_name', 'first_name', 'middle_name', 'address',
     'birthdate', 'civil_status', 'apply_date', 'deduction_start_date', 'ghp_amount',
-    'ghp_amount_is_manual', 'remarks', 'division_id', 'department_id', 'old_code', 'is_active',
+    'ghp_amount_is_manual', 'remarks', 'division_id', 'department_id', 'old_code', 'is_active', 'resignation_date',
 ])]
 class Member extends Model
 {
     use HasFactory, SoftDeletes, LogsActivity;
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $member): void {
+            $member->code ??= self::generateUniqueCode();
+            $member->is_active ??= true;
+        });
+    }
+
+    public static function generateUniqueCode(): string
+    {
+        return UniqueCodeGenerator::generate('members', 'code');
+    }
 
     public const MEMBER_TYPE_EMPLOYEE = 0;
     public const MEMBER_TYPE_AGENT = 1;
@@ -39,6 +53,7 @@ class Member extends Model
             'ghp_amount' => 'decimal:2',
             'ghp_amount_is_manual' => 'boolean',
             'is_active' => 'boolean',
+            'resignation_date' => 'date',
         ];
     }
 

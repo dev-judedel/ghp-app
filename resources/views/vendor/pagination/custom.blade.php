@@ -1,20 +1,20 @@
 @if ($paginator->hasPages())
-    <nav style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+    <nav class="pagination-nav" aria-label="Pagination">
         @if ($paginator->onFirstPage())
-            <span class="btn btn-ghost" style="opacity: 0.4; pointer-events: none;">&laquo; Prev</span>
+            <span class="btn btn-ghost btn-sm is-disabled" aria-disabled="true">&laquo; Prev</span>
         @else
-            <a href="{{ $paginator->previousPageUrl() }}" class="btn btn-ghost">&laquo; Prev</a>
+            <a href="{{ $paginator->previousPageUrl() }}" class="btn btn-ghost btn-sm" rel="prev">&laquo; Prev</a>
         @endif
 
-        <span style="color: var(--ink-muted); padding: 0 8px;">
+        <span class="pagination-status">
             Page {{ $paginator->currentPage() }} of {{ $paginator->lastPage() }}
             &middot; {{ number_format($paginator->total()) }} total
         </span>
 
         @if ($paginator->hasMorePages())
-            <a href="{{ $paginator->nextPageUrl() }}" class="btn btn-ghost">Next &raquo;</a>
+            <a href="{{ $paginator->nextPageUrl() }}" class="btn btn-ghost btn-sm" rel="next">Next &raquo;</a>
         @else
-            <span class="btn btn-ghost" style="opacity: 0.4; pointer-events: none;">Next &raquo;</span>
+            <span class="btn btn-ghost btn-sm is-disabled" aria-disabled="true">Next &raquo;</span>
         @endif
     </nav>
 @endif

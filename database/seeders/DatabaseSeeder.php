@@ -15,11 +15,24 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        User::factory()->create([
-            'name' => 'GHP Admin',
-            'email' => 'admin@ghp.local',
-            'password' => bcrypt('password'),
-            'role' => 'admin',
-        ]);
+        $password = env('GHP_SEED_PASSWORD');
+
+        if (! $password) {
+            return;
+        }
+
+        $admin = User::firstOrCreate(
+            ['email' => 'admin@ghp.local'],
+            [
+                'name' => 'GHP Admin',
+                'role' => User::ROLE_ADMINISTRATOR,
+                'is_active' => true,
+            ]
+        );
+
+        if ($admin->wasRecentlyCreated || empty($admin->password)) {
+            $admin->password = $password;
+            $admin->save();
+        }
     }
 }

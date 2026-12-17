@@ -301,6 +301,10 @@ class ImportLegacyGhpData extends Command
                 'hospital_name' => $row->c_hospital_name,
                 'description' => $row->c_description,
                 'remarks' => $row->c_remarks,
+                // These predate the claim workflow: mark them Imported so they are
+                // never offered Submit/Review/Pay and never show as Draft.
+                'status' => Reimbursement::STATUS_LEGACY,
+                'status_remarks' => Reimbursement::LEGACY_STATUS_REMARK,
             ]);
 
             $imported++;

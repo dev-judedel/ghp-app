@@ -54,9 +54,10 @@ class MemberBulkActionController extends Controller
         $created = 0;
         $skippedInactive = 0;
         $skippedNoDedStart = 0;
+        $skippedAlreadyGenerated = 0;
 
-        DB::transaction(function () use ($members, $accrualService, &$created, &$skippedInactive, &$skippedNoDedStart) {
-            foreach ($members as $member) {
+        DB::transaction(function () use ($members, $accrualService, &$created, &$skippedInactive, &$skippedNoDedStart, &$skippedAlreadyGenerated) {
+            foreach ($members->sortBy('id') as $member) {
                 if (! $member->is_active) {
                     $skippedInactive++;
 
@@ -69,13 +70,19 @@ class MemberBulkActionController extends Controller
                     continue;
                 }
 
-                $member->loadMissing('dependents', 'reimbursements', 'benefitPeriods');
-                $accrualService->accrue($member);
-                $created++;
+                if ($accrualService->generateOnce($member) === null) {
+                    $skippedAlreadyGenerated++;
+                } else {
+                    $created++;
+                }
             }
         });
 
-        $message = "Generated/updated this year's benefit period for {$created} member(s).";
+        $message = "Generated this year's benefit period for {$created} member(s).";
+
+        if ($skippedAlreadyGenerated > 0) {
+            $message .= " Skipped {$skippedAlreadyGenerated} already generated.";
+        }
 
         if ($skippedInactive > 0) {
             $message .= " Skipped {$skippedInactive} inactive.";

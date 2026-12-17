@@ -22,7 +22,7 @@ class AuthenticatedSessionController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+        if (! Auth::attempt($credentials + ['is_active' => true], $request->boolean('remember'))) {
             activity('auth')
                 ->withProperties(['email' => $credentials['email'], 'ip' => $request->ip()])
                 ->log('Failed login attempt');
@@ -39,7 +39,12 @@ class AuthenticatedSessionController extends Controller
             ->withProperties(['ip' => $request->ip()])
             ->log('Logged in');
 
-        return redirect()->intended(route('dashboard'));
+        // Always land on the dashboard after login, rather than
+        // redirect()->intended() returning the user to whatever protected
+        // URL they originally tried to hit while logged out (e.g. a
+        // bookmarked /users link) — a deliberate product choice made
+        // 2026-09-22, see task.md.
+        return redirect()->route('dashboard');
     }
 
     public function destroy(Request $request): RedirectResponse

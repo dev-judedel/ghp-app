@@ -2,15 +2,11 @@
 
 @section('title', 'Data Quality')
 
-@php
-    $hasCorrectionErrors = $errors->any() && $errors->has('from_date');
-@endphp
-
 @section('content')
-    <div class="card">
+    <div class="card issue-card {{ $badDatePeriods->isEmpty() ? 'is-clear' : '' }}">
         <div class="card-head">
             <div>
-                <span class="eyebrow">{{ $badDatePeriods->count() }} flagged</span>
+                <span class="badge {{ $badDatePeriods->isEmpty() ? 'badge-ok' : 'badge-warn' }}">{{ $badDatePeriods->count() }} flagged</span>
                 <h2>Benefit periods with implausible dates</h2>
             </div>
         </div>
@@ -31,10 +27,7 @@
                             <td class="ledger">{{ $period->to_date->format('M d, Y') }}</td>
                             <td class="num amount">&#8369;{{ number_format($period->ghp_amount, 2) }}</td>
                             <td>
-                                <button type="button" class="btn btn-ghost" style="padding: 4px 10px; font-size: 12px;"
-                                    onclick="openCorrectPeriod({{ $period->id }}, {{ json_encode($period->from_date->toDateString()) }}, {{ json_encode($period->to_date->toDateString()) }}, {{ $period->ghp_amount }}, {{ $period->ghp_used }}, {{ $period->ghp_available }}, {{ json_encode($period->member->code) }})">
-                                    Correct
-                                </button>
+                                <a href="{{ route('benefit-periods.edit', $period) }}" class="btn btn-ghost">Correct</a>
                             </td>
                         </tr>
                     @endforeach
@@ -43,10 +36,10 @@
         @endif
     </div>
 
-    <div class="card">
+    <div class="card issue-card {{ $zeroAmountActive->isEmpty() ? 'is-clear' : '' }}">
         <div class="card-head">
             <div>
-                <span class="eyebrow">{{ $zeroAmountActive->count() }} flagged</span>
+                <span class="badge {{ $zeroAmountActive->isEmpty() ? 'badge-ok' : 'badge-warn' }}">{{ $zeroAmountActive->count() }} flagged</span>
                 <h2>Active members with &#8369;0 GHP amount</h2>
             </div>
         </div>
@@ -72,10 +65,10 @@
         @endif
     </div>
 
-    <div class="card">
+    <div class="card issue-card {{ $missingPeriods->isEmpty() ? 'is-clear' : '' }}">
         <div class="card-head">
             <div>
-                <span class="eyebrow">{{ $missingPeriods->count() }} flagged</span>
+                <span class="badge {{ $missingPeriods->isEmpty() ? 'badge-ok' : 'badge-warn' }}">{{ $missingPeriods->count() }} flagged</span>
                 <h2>Active members with no benefit period on record</h2>
             </div>
         </div>
@@ -101,10 +94,97 @@
         @endif
     </div>
 
-    <div class="card">
+    <div class="card issue-card {{ $invalidMemberOrganizations->isEmpty() ? 'is-clear' : '' }}">
         <div class="card-head">
             <div>
-                <span class="eyebrow">Reference only</span>
+                <span class="badge {{ $invalidMemberOrganizations->isEmpty() ? 'badge-ok' : 'badge-warn' }}">{{ $invalidMemberOrganizations->count() }} flagged</span>
+                <h2>Invalid member department/division assignments</h2>
+            </div>
+        </div>
+        <p class="hint" style="margin-bottom: 12px;">Reports member records whose department or division assignment conflicts with the selected member type or department/section relationship. This is read-only detection only.</p>
+
+        @if ($invalidMemberOrganizations->isEmpty())
+            <div class="empty-state"><p>None found.</p></div>
+        @else
+            <table>
+                <thead><tr><th>Member</th><th>Type</th><th>Division</th><th>Department</th></tr></thead>
+                <tbody>
+                    @foreach ($invalidMemberOrganizations as $member)
+                        <tr onclick="window.location='{{ route('members.show', $member) }}'" style="cursor: pointer;">
+                            <td><a href="{{ route('members.show', $member) }}">{{ $member->code }} &middot; {{ $member->full_name }}</a></td>
+                            <td>{{ (int) $member->member_type === \App\Models\Member::MEMBER_TYPE_AGENT ? 'Agent' : 'Employee' }}</td>
+                            <td>{{ $member->division?->name ?? '—' }}</td>
+                            <td>{{ $member->department?->name ?? '—' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    </div>
+
+    <div class="card issue-card {{ $duplicateMemberRecords->isEmpty() ? 'is-clear' : '' }}">
+        <div class="card-head">
+            <div>
+                <span class="badge {{ $duplicateMemberRecords->isEmpty() ? 'badge-ok' : 'badge-warn' }}">{{ $duplicateMemberRecords->count() }} flagged</span>
+                <h2>Duplicate member records</h2>
+            </div>
+        </div>
+        <p class="hint" style="margin-bottom: 12px;">Shows likely duplicate member records with the same normalized name and birthdate. This is a detection-only report and does not resolve or merge the records.</p>
+
+        @if ($duplicateMemberRecords->isEmpty())
+            <div class="empty-state"><p>None found.</p></div>
+        @else
+            <table>
+                <thead><tr><th>Field</th><th>Value</th><th>Matched records</th></tr></thead>
+                <tbody>
+                    @foreach ($duplicateMemberRecords as $group)
+                        <tr>
+                            <td class="code">{{ ucfirst($group['type']) }}</td>
+                            <td>{{ $group['value'] }}</td>
+                            <td>
+                                @foreach ($group['members'] as $member)
+                                    <div><a href="{{ route('members.show', $member) }}">{{ $member->code }} &middot; {{ $member->full_name }}</a></div>
+                                @endforeach
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    </div>
+
+    <div class="card issue-card {{ $invalidReimbursements->isEmpty() ? 'is-clear' : '' }}">
+        <div class="card-head">
+            <div>
+                <span class="badge {{ $invalidReimbursements->isEmpty() ? 'badge-ok' : 'badge-warn' }}">{{ $invalidReimbursements->count() }} flagged</span>
+                <h2>Reimbursements with inconsistent payment/status state</h2>
+            </div>
+        </div>
+        <p class="hint" style="margin-bottom: 12px;">Flags reimbursement rows whose payment and workflow state do not match each other, such as a paid claim without a payment record.</p>
+
+        @if ($invalidReimbursements->isEmpty())
+            <div class="empty-state"><p>None found.</p></div>
+        @else
+            <table>
+                <thead><tr><th>Member</th><th>Claim</th><th>Status</th><th>Payment</th></tr></thead>
+                <tbody>
+                    @foreach ($invalidReimbursements as $reimbursement)
+                        <tr>
+                            <td><a href="{{ route('members.show', $reimbursement->member) }}">{{ $reimbursement->member?->code ?? '—' }} &middot; {{ $reimbursement->member?->full_name ?? '—' }}</a></td>
+                            <td class="code">{{ $reimbursement->or_no ?: '—' }}</td>
+                            <td>{{ $reimbursement->status }}</td>
+                            <td>{{ $reimbursement->payment ? 'Recorded' : 'Missing' }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+    </div>
+
+    <div class="card issue-card is-info">
+        <div class="card-head">
+            <div>
+                <span class="badge badge-info">Reference only</span>
                 <h2>Orphaned legacy records (never imported)</h2>
             </div>
         </div>
@@ -126,80 +206,4 @@
         @endif
     </div>
 
-    {{-- Correct benefit period modal --}}
-    <dialog id="correctPeriodModal" class="modal">
-        <form method="POST" id="correctPeriodForm">
-            @csrf
-            @method('PUT')
-
-            <div class="modal-head">
-                <h2>Correct benefit period &mdash; <span id="correctPeriodMemberCode"></span></h2>
-                <button type="button" class="modal-close" onclick="correctPeriodModal.close()" aria-label="Close">&times;</button>
-            </div>
-
-            <div class="modal-body">
-                @if ($hasCorrectionErrors)
-                    <div class="field">
-                        <p class="error" style="font-weight: 600;">Please fix the following:</p>
-                        <ul style="margin: 4px 0 0; padding-left: 18px; color: var(--danger); font-size: 13px;">
-                            @foreach ($errors->all() as $error)
-                                <li>{{ $error }}</li>
-                            @endforeach
-                        </ul>
-                    </div>
-                @endif
-
-                <div style="display: flex; gap: 12px;">
-                    <div class="field" style="flex: 1;">
-                        <label for="cp_from_date">From date</label>
-                        <input type="date" id="cp_from_date" name="from_date" required>
-                    </div>
-                    <div class="field" style="flex: 1;">
-                        <label for="cp_to_date">To date</label>
-                        <input type="date" id="cp_to_date" name="to_date" required>
-                    </div>
-                </div>
-
-                <div style="display: flex; gap: 12px;">
-                    <div class="field" style="flex: 1;">
-                        <label for="cp_ghp_amount">GHP amount</label>
-                        <input type="number" id="cp_ghp_amount" name="ghp_amount" step="0.01" min="0" required>
-                    </div>
-                    <div class="field" style="flex: 1;">
-                        <label for="cp_ghp_used">Used</label>
-                        <input type="number" id="cp_ghp_used" name="ghp_used" step="0.01" min="0" required>
-                    </div>
-                    <div class="field" style="flex: 1; margin-bottom: 0;">
-                        <label for="cp_ghp_available">Available</label>
-                        <input type="number" id="cp_ghp_available" name="ghp_available" step="0.01" min="0" required>
-                    </div>
-                </div>
-                <p class="hint">This corrects the row directly — it does not go through the accrual calculation, since the goal is fixing broken data, not recalculating a live balance.</p>
-            </div>
-
-            <div class="modal-foot">
-                <button type="button" class="btn btn-ghost" onclick="correctPeriodModal.close()">Cancel</button>
-                <button type="submit" class="btn btn-primary">Save correction</button>
-            </div>
-        </form>
-    </dialog>
-
-    <script>
-        const benefitPeriodUpdateUrlBase = '{{ url('benefit-periods') }}';
-
-        function openCorrectPeriod(id, fromDate, toDate, ghpAmount, ghpUsed, ghpAvailable, memberCode) {
-            document.getElementById('correctPeriodForm').action = benefitPeriodUpdateUrlBase + '/' + id;
-            document.getElementById('correctPeriodMemberCode').textContent = memberCode;
-            document.getElementById('cp_from_date').value = fromDate;
-            document.getElementById('cp_to_date').value = toDate;
-            document.getElementById('cp_ghp_amount').value = ghpAmount;
-            document.getElementById('cp_ghp_used').value = ghpUsed;
-            document.getElementById('cp_ghp_available').value = ghpAvailable;
-            correctPeriodModal.showModal();
-        }
-
-        @if ($hasCorrectionErrors)
-            correctPeriodModal.showModal();
-        @endif
-    </script>
 @endsection
